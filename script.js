@@ -4,7 +4,7 @@
 
   const CONFIG = Object.freeze({
     PROXY_ENDPOINT: '/.netlify/functions/submit',
-    GAS_DIRECT_URL: 'https://script.google.com/macros/s/AKfycbx1izjHfotaZ3TYurkJ5zUb-c2oTPZWZ9daHnt3kNTTvMSWhEBUeghfaRtVClnjqce1/exec',
+    GAS_DIRECT_URL: 'https://script.google.com/macros/s/AKfycbxJU7KpHtny8aJ1oa2-pjS45l3-Fkcgw3JaAjVgee1yQCRFQsh1JUUsnVrp83wu3zSGMg/exec',
     OWNER_EMAIL: 'enokusilas94@gmail.com',
     MIN_SUBMIT_MS: 3000,
     REQUEST_TIMEOUT_MS: 18000,
@@ -257,42 +257,46 @@
   }
 
   async function postPayload(payload) {
-    console.log('Submitting payload:', payload);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), CONFIG.REQUEST_TIMEOUT_MS);
+    const bodyString = JSON.stringify(payload);
+    console.log('Raw JSON body being sent:', bodyString);
 
-    try {
-      const proxyRes = await fetch(CONFIG.PROXY_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
+    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), CONFIG.REQUEST_TIMEOUT_MS);
 
-      const contentType = proxyRes.headers.get('content-type') || '';
-      if (contentType.includes('application/json')) {
-        const data = await proxyRes.json();
-        if (!proxyRes.ok || !data.ok) {
-          throw new Error(data.error || `Request failed (${proxyRes.status})`);
+      try {
+        const proxyRes = await fetch(CONFIG.PROXY_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: bodyString,
+          signal: controller.signal,
+        });
+
+        const contentType = proxyRes.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = await proxyRes.json();
+          const ok = data && (data.ok === true || data.success === true);
+          if (!proxyRes.ok || !ok) {
+            throw new Error((data && (data.error || data.message)) || `Request failed (${proxyRes.status})`);
+          }
+          return { mode: 'proxy', data };
         }
-        return { mode: 'proxy', data };
-      }
 
-      if (proxyRes.status !== 404 && proxyRes.status !== 405) {
-        throw new Error(`Unexpected server response (${proxyRes.status})`);
-      }
-    } catch (err) {
-      if (err.name === 'AbortError') {
+        if (proxyRes.status !== 404 && proxyRes.status !== 405) {
+          throw new Error(`Unexpected server response (${proxyRes.status})`);
+        }
+      } catch (err) {
+        if (err.name === 'AbortError') {
+          clearTimeout(timer);
+          throw new Error('Request timed out. Please try again.');
+        }
+        console.warn('Proxy unavailable, using direct Apps Script endpoint:', err.message);
+      } finally {
         clearTimeout(timer);
-        throw new Error('Request timed out. Please try again.');
       }
-      console.warn('Proxy unavailable, using direct Apps Script endpoint:', err.message);
-    } finally {
-      clearTimeout(timer);
     }
 
     const directUrl = buildGasUrl(payload.action, payload.endpoint);
-    const bodyString = JSON.stringify(payload);
 
     // Use text/plain;charset=utf-8 (CORS simple request — avoids OPTIONS preflight failure on GAS)
     try {
@@ -367,6 +371,7 @@
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      event.stopPropagation();
       if (submitBtn.disabled) return;
 
       const hp = form.querySelector('input[name="website"]');
