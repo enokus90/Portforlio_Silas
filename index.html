@@ -464,10 +464,11 @@
               id="newsletterForm"
               class="newsletter-form"
               novalidate
-              action="https://script.google.com/macros/s/AKfycbx1izjHfotaZ3TYurkJ5zUb-c2oTPZWZ9daHnt3kNTTvMSWhEBUeghfaRtVClnjqce1/exec"
+              action="https://script.google.com/macros/s/AKfycbx1izjHfotaZ3TYurkJ5zUb-c2oTPZWZ9daHnt3kNTTvMSWhEBUeghfaRtVClnjqce1/exec?action=subscribeNewsletter"
               method="POST"
               target="gas_hidden_iframe"
             >
+              <input type="hidden" name="action" value="subscribeNewsletter">
               <input type="hidden" name="endpoint" value="newsletter_subscribers">
               <input type="hidden" name="source" value="portfolio_footer">
               <input type="hidden" name="form_loaded_at" class="form-loaded-at" value="">
@@ -502,10 +503,11 @@
               id="contactForm"
               class="contact-form"
               novalidate
-              action="https://script.google.com/macros/s/AKfycbx1izjHfotaZ3TYurkJ5zUb-c2oTPZWZ9daHnt3kNTTvMSWhEBUeghfaRtVClnjqce1/exec"
+              action="https://script.google.com/macros/s/AKfycbx1izjHfotaZ3TYurkJ5zUb-c2oTPZWZ9daHnt3kNTTvMSWhEBUeghfaRtVClnjqce1/exec?action=submitContact"
               method="POST"
               target="gas_hidden_iframe"
             >
+              <input type="hidden" name="action" value="submitContact">
               <input type="hidden" name="endpoint" value="contact_submissions">
               <input type="hidden" name="form_loaded_at" class="form-loaded-at" value="">
 
