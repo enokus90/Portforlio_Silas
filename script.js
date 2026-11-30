@@ -251,7 +251,13 @@
     }
   }
 
+  function buildGasUrl(action, endpoint) {
+    const sep = CONFIG.GAS_DIRECT_URL.includes('?') ? '&' : '?';
+    return `${CONFIG.GAS_DIRECT_URL}${sep}action=${encodeURIComponent(action || '')}&endpoint=${encodeURIComponent(endpoint || '')}`;
+  }
+
   async function postPayload(payload) {
+    console.log('Submitting payload:', payload);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), CONFIG.REQUEST_TIMEOUT_MS);
 
@@ -280,22 +286,55 @@
         clearTimeout(timer);
         throw new Error('Request timed out. Please try again.');
       }
-      console.warn('Proxy unavailable, using direct Apps Script fallback:', err.message);
+      console.warn('Proxy unavailable, using direct Apps Script endpoint:', err.message);
     } finally {
       clearTimeout(timer);
     }
 
-    await fetch(CONFIG.GAS_DIRECT_URL, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload),
-    });
+    const directUrl = buildGasUrl(payload.action, payload.endpoint);
+    const bodyString = JSON.stringify(payload);
 
-    return {
-      mode: 'no-cors',
-      data: { ok: true },
-    };
+    // Use text/plain;charset=utf-8 (CORS simple request — avoids OPTIONS preflight failure on GAS)
+    try {
+      const directRes = await fetch(directUrl, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: bodyString,
+      });
+      const rawText = await directRes.text();
+      let parsed = null;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch (_) {}
+
+      if (parsed && typeof parsed === 'object') {
+        const isSuccess =
+          parsed.ok === true || parsed.success === true || parsed.status === 'success';
+        if (!isSuccess) {
+          throw new Error(
+            parsed.error || parsed.message || 'Submission rejected by Google Apps Script.'
+          );
+        }
+        return { mode: 'direct', data: parsed };
+      }
+      if (!directRes.ok) {
+        throw new Error(`Apps Script returned HTTP ${directRes.status}.`);
+      }
+      return { mode: 'direct', data: { ok: true } };
+    } catch (directErr) {
+      // Only fall back to opaque no-cors when a strict sandbox/CORS environment blocks reading the redirect
+      if (directErr instanceof TypeError) {
+        await fetch(directUrl, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: bodyString,
+        });
+        return { mode: 'no-cors', data: { ok: true } };
+      }
+      throw directErr;
+    }
   }
 
   function wireForm({ formId, submitBtnId, statusId, buildPayload, successMessage }) {
@@ -374,7 +413,7 @@
         if (countEl) countEl.textContent = '0 / 3000';
         resetLoadTime();
 
-        if (result.mode === 'proxy') {
+        if (result.mode === 'proxy' || result.mode === 'direct') {
           setStatusBanner(statusEl, 'success', result.data.message || successMessage);
         } else {
           setStatusBanner(
@@ -410,26 +449,33 @@
     initObservers();
     initProjectFilters();
 
+    const readField = (form, fieldName, trim = true) => {
+      const el = form.elements.namedItem(fieldName);
+      const val = el && typeof el.value === 'string' ? el.value : '';
+      return trim ? val.trim() : val;
+    };
+
     wireForm({
       formId: 'contactForm',
       submitBtnId: 'contactSubmitBtn',
       statusId: 'contactStatus',
       successMessage: 'Thank you! Your inquiry was saved to Google Sheets and emailed to Silas.',
       buildPayload: (form, loadedAt) => ({
+        action: 'submitContact',
         endpoint: 'contact_submissions',
-        name: form.name.value.trim(),
-        email: form.email.value.trim(),
-        phone: form.phone.value.trim(),
-        company: form.company.value.trim(),
-        subject: form.subject.value.trim(),
-        message: form.message.value.trim(),
-        service_interested: form.service_interested.value,
-        budget_range: form.budget_range.value,
-        timeline: form.timeline.value,
-        urgency: form.urgency.value,
-        attachments: form.attachments.value.trim(),
+        name: readField(form, 'name'),
+        email: readField(form, 'email'),
+        phone: readField(form, 'phone'),
+        company: readField(form, 'company'),
+        subject: readField(form, 'subject'),
+        message: readField(form, 'message'),
+        service_interested: readField(form, 'service_interested', false),
+        budget_range: readField(form, 'budget_range', false),
+        timeline: readField(form, 'timeline', false),
+        urgency: readField(form, 'urgency', false) || 'medium',
+        attachments: readField(form, 'attachments'),
         user_agent: navigator.userAgent || '',
-        website: form.website.value,
+        website: readField(form, 'website', false),
         form_loaded_at: loadedAt,
       }),
     });
@@ -440,11 +486,13 @@
       statusId: 'newsletterStatus',
       successMessage: 'Subscribed! Email confirmation and alert sent.',
       buildPayload: (form, loadedAt) => ({
+        action: 'subscribeNewsletter',
         endpoint: 'newsletter_subscribers',
-        name: form.name.value.trim(),
-        email: form.email.value.trim(),
-        source: form.source.value,
-        website: form.website.value,
+        name: readField(form, 'name'),
+        email: readField(form, 'email'),
+        source: readField(form, 'source') || 'portfolio_footer',
+        user_agent: navigator.userAgent || '',
+        website: readField(form, 'website', false),
         form_loaded_at: loadedAt,
       }),
     });
